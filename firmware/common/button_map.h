@@ -6,7 +6,8 @@
 //   A2, B2             B            B
 //   A/B スティック 左  A            -
 //   A/B スティック 右  B            -
-//   A/B スティック押込 -            C
+//   A/B スティック単独押込 -        C
+//   A+B スティック同時押込 -        照準合わせ撃ち
 //   C1                 -            Start
 //   C2                 -            Select
 //   A/B スティック     -            十字キー
@@ -36,3 +37,4 @@ psx_buttons_t button_map_psx(const guncon3_state_t *s);
 
 // GUNCON2_BTN_* の押されているもの
 uint16_t button_map_guncon2(const guncon3_state_t *s);
+bool button_map_guncon2_recal(const guncon3_state_t *s);

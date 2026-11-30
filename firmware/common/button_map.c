@@ -2,6 +2,8 @@
 
 #include "guncon2_proto.h"
 
+#define GUNCON2_STICK_CLICKS (GC3_BTN_A_CLICK | GC3_BTN_B_CLICK)
+
 static bool stick_left(uint8_t x) {
     return x < 128 - STICK_BUTTON_THRESHOLD;
 }
@@ -19,6 +21,10 @@ psx_buttons_t button_map_psx(const guncon3_state_t *s) {
     };
 }
 
+bool button_map_guncon2_recal(const guncon3_state_t *s) {
+    return (s->buttons & GUNCON2_STICK_CLICKS) == GUNCON2_STICK_CLICKS;
+}
+
 uint16_t button_map_guncon2(const guncon3_state_t *s) {
     uint16_t b = s->buttons, r = 0;
     if (b & GC3_BTN_TRIGGER)
@@ -27,7 +33,7 @@ uint16_t button_map_guncon2(const guncon3_state_t *s) {
         r |= GUNCON2_BTN_A;
     if (b & (GC3_BTN_A2 | GC3_BTN_B2))
         r |= GUNCON2_BTN_B;
-    if (b & (GC3_BTN_A_CLICK | GC3_BTN_B_CLICK))
+    if ((b & GUNCON2_STICK_CLICKS) && !button_map_guncon2_recal(s))
         r |= GUNCON2_BTN_C;
     // C1 + C2 はキャリブレーションの操作なのでゲームには渡さない
     if ((b & (GC3_BTN_C1 | GC3_BTN_C2)) != (GC3_BTN_C1 | GC3_BTN_C2)) {

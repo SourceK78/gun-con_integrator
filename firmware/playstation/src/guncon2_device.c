@@ -43,7 +43,7 @@ uint32_t guncon2_device_report_count(void) {
 }
 
 static bool queue_report(uint8_t rhport) {
-    guncon2_make_report(&gc2, input.pressed, false, input.on_screen, input.u, input.v, &input.range,
+    guncon2_make_report(&gc2, input.pressed, input.recal, input.on_screen, input.u, input.v, &input.range,
                         report_buf);
     reports++;
     return usbd_edpt_xfer(rhport, ep_in, report_buf, GUNCON2_REPORT_LEN);
