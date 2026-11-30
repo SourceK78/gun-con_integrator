@@ -1,0 +1,60 @@
+; Sega Saturn Virtua Gun の光検出（VDP2外部ラッチ）パルス。
+; in_base = LM1881 composite sync（負論理）、set_base = Saturn TH（TXS0104のA側）。
+; THはオープンドレインとして扱い、出力値は常にLow、pindirsだけを切り替える。
+; CPUは対象ラインの1本前に水平遅延のサイクル数をFIFOへ入れる。
+.program saturn_gun_pulse
+.wrap_target
+    pull block
+find_sync:
+    wait 1 pin 0
+    wait 0 pin 0
+    ; 分圧配線やブレッドボード上の短いリンギングを水平同期として使わない。
+    ; 20MHzで約1us Lowが続いた場合だけ有効な立ち下がりとする。
+    set y, 19
+confirm_low:
+    jmp y-- confirm_low
+    jmp pin find_sync
+    mov x, osr
+delay:
+    jmp x-- delay
+    set pindirs, 1 [31] ; 20MHzで約1.6us Low
+    set pindirs, 0      ; Hi-Zへ戻す
+.wrap
+
+; SN74LVC3G07のA入力用。同期判定とパルスのサイクル数は上と同じ。
+.program saturn_lvc3g07_pulse
+.wrap_target
+    pull block
+find_sync:
+    wait 1 pin 0
+    wait 0 pin 0
+    set y, 19
+confirm_low:
+    jmp y-- confirm_low
+    jmp pin find_sync
+    mov x, osr
+delay:
+    jmp x-- delay
+    set pins, 0 [31]
+    set pins, 1
+.wrap
+
+; 立ち下がり後の約1usにCSYNCがHighに戻った候補を棄却する。
+; set 1 + ループ20 + 最終確認1 = 従来と同じ22サイクル。
+.program saturn_lvc3g07_continuous_pulse
+.wrap_target
+    pull block
+find_sync:
+    wait 1 pin 0
+    wait 0 pin 0
+    set y, 9
+confirm_low:
+    jmp pin find_sync
+    jmp y-- confirm_low
+    jmp pin find_sync
+    mov x, osr
+delay:
+    jmp x-- delay
+    set pins, 0 [31]
+    set pins, 1
+.wrap

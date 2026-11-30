@@ -1,0 +1,144 @@
+; Maple packet RX/TX programs are adapted from DreamcastControllerUsbPico:
+; Copyright (c) 2022 OrangeFox86, MIT License.
+; PIO0 is occupied by Pico-PIO-USB. RX and TX share PIO1, and the light-gun
+; programs temporarily overlay the RX data decoder during SDCKB occupancy.
+
+.program dc_maple_rx
+
+wait_start:
+    mov y, ~null
+b_toggle_loop:
+    jmp pin check_toggle_count
+    mov osr, pins
+    out x, 2
+    jmp x-- b_toggle_loop
+    wait 1 pin 1
+    jmp pin wait_start
+    jmp y-- b_toggle_loop
+
+check_toggle_count:
+    mov y, ~y
+    set x, 8
+    jmp x!=y check_data_start
+    ; Eight B toggles while A is low starts light-gun SDCKB-exclusive mode.
+    ; CPU stops/replaces this program before clearing IRQ 1.
+    irq wait 1 rel
+check_data_start:
+    set x, 4
+    jmp x!=y wait_start
+
+data_start:
+    irq set 0 rel
+    wait 0 pin 0
+
+.wrap_target
+data_loop:
+    set y, 1
+public data_decoder:
+end_detect_b_toggle:
+    mov osr, pins
+    out x, 1
+    jmp !x sample_b_from_osr
+    out x, 1
+    jmp !y end_detect_b_to_low
+    jmp !x end_detect_b_toggle
+    jmp y-- end_detect_b_toggle
+end_detect_b_to_low:
+    jmp x-- end_detect_b_toggle
+end_detected:
+    in null, 24
+    irq wait 2 rel
+
+sample_b_from_osr:
+    in osr, 1
+sample_a:
+    wait 1 pin 1
+    wait 0 pin 1
+    in pins, 1
+    wait 1 pin 0
+.wrap
+
+.program dc_maple_tx
+.side_set 2 opt
+
+.define public MASK_A  1
+.define public MASK_B  2
+.define public MASK_AB 3
+.define public DOUBLE_PHASE_TICKS 4
+.define public SINGLE_PHASE_TICKS 2
+
+.wrap_target
+    out x, 32 side MASK_AB
+    set pindirs, MASK_AB side MASK_AB [DOUBLE_PHASE_TICKS - 1]
+    set y, 3 side MASK_B [DOUBLE_PHASE_TICKS - 1]
+tx_start_toggle:
+    nop side 0 [DOUBLE_PHASE_TICKS - 1]
+    nop side MASK_B [DOUBLE_PHASE_TICKS - 2]
+    jmp y-- tx_start_toggle
+    jmp x-- tx_first_a side MASK_AB
+tx_first_a:
+    out y, 1 side MASK_AB
+    jmp !y tx_a_zero side MASK_AB
+    jmp tx_first_a_one side MASK_AB
+tx_a:
+    out y, 1 side MASK_A [SINGLE_PHASE_TICKS - 2]
+    jmp !y tx_a_zero
+tx_a_one:
+    nop side MASK_AB [SINGLE_PHASE_TICKS - 1]
+tx_first_a_one:
+    jmp x-- tx_b side MASK_B [SINGLE_PHASE_TICKS - 1]
+tx_a_zero:
+    nop side MASK_A [SINGLE_PHASE_TICKS - 1]
+    jmp x-- tx_b side 0 [SINGLE_PHASE_TICKS - 1]
+tx_b:
+    out y, 1 side MASK_B [SINGLE_PHASE_TICKS - 2]
+    jmp !y tx_b_zero
+tx_b_one:
+    nop side MASK_AB [SINGLE_PHASE_TICKS - 1]
+    jmp x-- tx_a side MASK_A [SINGLE_PHASE_TICKS - 1]
+    jmp tx_end
+tx_b_zero:
+    nop side MASK_B [SINGLE_PHASE_TICKS - 1]
+    jmp x-- tx_a side 0 [SINGLE_PHASE_TICKS - 1]
+tx_end:
+    out y, 24 side MASK_A [SINGLE_PHASE_TICKS - 1]
+    nop side MASK_AB [DOUBLE_PHASE_TICKS - 1]
+    nop side MASK_A [DOUBLE_PHASE_TICKS - 1]
+    nop side 0 [DOUBLE_PHASE_TICKS - 1]
+    nop side MASK_A [DOUBLE_PHASE_TICKS - 1]
+    nop side 0 [DOUBLE_PHASE_TICKS - 1]
+    irq wait 0 rel side MASK_A
+.wrap
+
+; Assert light detection on Maple SDCKB. A/B are consecutive set pins;
+; pindirs=2 drives only B low. JMP PIN monitors SDCKA so the state machine can
+; release SDCKB when the host ends occupancy, before the CPU reloads RX.
+.program dc_gun_pulse
+.wrap_target
+    pull block
+    wait 1 pin 0
+    wait 0 pin 0
+    mov x, osr
+gun_delay:
+    jmp x-- gun_delay
+    jmp pin gun_done
+    set pindirs, 2
+gun_occupied:
+    jmp pin gun_done
+    jmp gun_occupied
+gun_done:
+    set pindirs, 0
+.wrap
+
+; At 120 MHz the delay allows a pending gun-SM pin-direction write to finish.
+; Release B and wait for it to read high before letting RX look for a preamble.
+; Y holds the SM disable mask, which autopush sends to DMA.
+.program dc_gun_end
+.wrap_target
+    wait 1 pin 0 [16]
+    set pindirs, 0
+    wait 1 pin 1
+    irq set 3
+    in y, 32
+.wrap
+

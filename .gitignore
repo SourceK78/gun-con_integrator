@@ -1,0 +1,26 @@
+# CMake and Ninja build directories and generated files.
+/build/
+/build-*/
+/firmware/*/build*/
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+cmake_install.cmake
+compile_commands.json
+build.ninja
+.ninja_deps
+.ninja_log
+
+# Python caches and virtual environments.
+__pycache__/
+*.py[cod]
+/.venv/
+/venv/
+
+# Editors and desktop metadata.
+/.idea/
+/.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db

@@ -1,0 +1,11 @@
+# Set the byte order used on the wire. Call after pico_sdk_init().
+function(gcon_configure_ws2812_order target)
+    set(default_order OFF)
+    if (PICO_BOARD STREQUAL "waveshare_rp2350_usb_a")
+        set(default_order ON)
+    endif()
+    option(GC_WS2812_RGB_ORDER "Send WS2812 color bytes in RGB order (OFF selects GRB)" ${default_order})
+    if (GC_WS2812_RGB_ORDER)
+        target_compile_definitions(${target} PRIVATE GC_WS2812_RGB_ORDER=1)
+    endif()
+endfunction()

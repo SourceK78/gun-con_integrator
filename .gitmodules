@@ -1,0 +1,7 @@
+[submodule "firmware/common/lib/Pico-PIO-USB"]
+	path = firmware/common/lib/Pico-PIO-USB
+	url = https://github.com/sekigon-gonnoc/Pico-PIO-USB.git
+
+[submodule "firmware/common/lib/tinyusb"]
+	path = firmware/common/lib/tinyusb
+	url = https://github.com/hathach/tinyusb.git

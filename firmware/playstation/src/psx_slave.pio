@@ -1,0 +1,93 @@
+; PlayStation コントローラポートのスレーブ側 (CPOL=1, CPHA=1, LSB first)。
+; 入力ピンは CMD = in_base。CLK/ATT の相対位置は基板によって異なるため、
+; 従来配置 (CLK=+1, ATT=+2) と RP2040-Zero 新基板 (ATT=+1, CLK=+2) の
+; 2 種類のプログラムを用意する。
+; CMD/CLK は両ポートとメモリーカードで共有なので、ATT が Low のときだけ動く。
+; ATT が上がったら CPU がステートマシンを再起動してビット位置をそろえる。
+; DAT / ACK はオープンドレイン: 出力値は常に 0 にしておき、pindirs で Low / Hi-Z を切り替える。
+
+; 本体からのコマンドを 1 バイトずつ受け取る (autopush 8bit, 右シフト → 上位 8bit に入る)
+.program psx_cmd
+.wrap_target
+    wait 0 pin 2        ; このポートが選択中
+    wait 0 pin 1        ; CLK 立ち下がり
+    wait 1 pin 1        ; CLK 立ち上がりで CMD をサンプル
+    in pins, 1
+.wrap
+
+; RP2040-Zero 新基板: CMD=GP5, ATT=GP6, CLK=GP7
+.program psx_cmd_att_clk
+.wrap_target
+    wait 0 pin 1        ; このポートが選択中
+    wait 0 pin 2        ; CLK 立ち下がり
+    wait 1 pin 2        ; CLK 立ち上がりで CMD をサンプル
+    in pins, 1
+.wrap
+
+; 応答バイトを DAT に出す前に ACK パルスを出す。CPU は「反転した」バイトを渡す (1 = Low に引く)。
+; FIFO が空のあいだは Hi-Z のまま (= 0xFF を返すのと同じ)。
+; DAT は out/set pindirs、ACK は独立した side-set pindirs で Low / Hi-Z を切り替える。
+; これにより DAT と ACK が離れた GPIO でも動作する。
+; ACK の待ち時間はシステムクロック 120MHz 前提 (1 ループ 16 サイクル x 30 回 = 4us)。
+; 本体は最終 SCK から 2〜3us 以内の ACK を無視するので、少し待ってから約 4us Low にする。
+; 本体は ACK を受けてから次のバイトのクロックを出すので、ACK の後にビットを出せば間に合う。
+; (以前は ACK を別のステートマシンで出していた。ハイパーブラスターのパルス用に 1 つ空けるためまとめた)
+.program psx_dat
+.side_set 1 pindirs
+.wrap_target
+    pull block          side 0
+    set y, 29          side 0
+ack_wait:
+    jmp y-- ack_wait   side 0 [15]
+    set y, 29          side 1
+ack_low:
+    jmp y-- ack_low    side 1 [15]
+    set x, 7           side 0
+bitloop:
+    wait 0 pin 2       side 0
+    wait 0 pin 1       side 0 ; 立ち下がりでビットを出す
+    out pindirs, 1     side 0
+    wait 1 pin 1       side 0 ; 本体が立ち上がりでサンプル
+    jmp x-- bitloop    side 0
+    set pindirs, 0     side 0 ; バイトの終わりで DAT を解放
+.wrap
+
+; RP2040-Zero 新基板: CMD=GP5, ATT=GP6, CLK=GP7
+.program psx_dat_att_clk
+.side_set 1 pindirs
+.wrap_target
+    pull block          side 0
+    set y, 29          side 0
+ack_wait:
+    jmp y-- ack_wait   side 0 [15]
+    set y, 29          side 1
+ack_low:
+    jmp y-- ack_low    side 1 [15]
+    set x, 7           side 0
+bitloop:
+    wait 0 pin 1       side 0
+    wait 0 pin 2       side 0 ; 立ち下がりでビットを出す
+    out pindirs, 1     side 0
+    wait 1 pin 2       side 0 ; 本体が立ち上がりでサンプル
+    jmp x-- bitloop    side 0
+    set pindirs, 0     side 0 ; バイトの終わりで DAT を解放
+.wrap
+
+; ハイパーブラスターの光検出パルス (8 番ピン = IRQ10)。in_base = 複合同期 (LM1881、負論理)。
+; CPU は照準のラインの 1 本前の複合同期で「ライン数 - 1」と「遅れ (サイクル)」を渡す。
+; 次の複合同期の立ち下がりから遅れの分待ってパルスを出し、それを続くラインでも繰り返す。
+; 8 番ピンは本体側のプルアップを使うオープンドレイン。出力値は常に 0 にしておき、
+; pindirs = 1 で Low (割り込み)、pindirs = 0 で Hi-Z (待機) にする。
+.program hb_pulse
+; 1 ラインにつき 1 語 (遅れ)。CPU はパルスを出すライン先頭の 1 本前の複合同期で渡すので、
+; 次の立ち下がりがそのライン先頭になる (垂直同期付近のラインの途中の立ち下がりは拾わない)
+.wrap_target
+    pull block
+    wait 1 pin 0
+    wait 0 pin 0        ; 複合同期の立ち下がり
+    mov x, osr
+delay:
+    jmp x-- delay
+    set pindirs, 1 [31]
+    set pindirs, 0
+.wrap

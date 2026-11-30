@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GunCon3 Calibration</title>
+<style>
+  :root {
+    --bg: #000;
+    --fg: #e8e8e8;
+    --dim: #888;
+    --panel: rgba(20, 20, 24, 0.85);
+    --accent: #4ea1ff;
+    --ok: #3ddc84;
+    --warn: #ffc23d;
+    --err: #ff5c5c;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, "Noto Sans CJK JP", sans-serif;
+    overflow: hidden;
+    cursor: none;
+  }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #panel {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    background: var(--panel);
+    border: 1px solid #333;
+    border-radius: 12px;
+    padding: 20px 28px;
+    max-width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+    box-sizing: border-box;
+    cursor: default;
+    text-align: center;
+  }
+  #panel h1 { font-size: 20px; margin: 0 0 8px; font-weight: 600; }
+  #panel p { margin: 6px 0; line-height: 1.6; color: var(--fg); }
+  #panel .hint { color: var(--dim); font-size: 14px; }
+  #panel button {
+    margin: 10px 6px 0;
+    padding: 10px 18px;
+    font-size: 16px;
+    border-radius: 8px;
+    border: 1px solid #444;
+    background: #1d2633;
+    color: var(--fg);
+    cursor: pointer;
+  }
+  #panel button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #panel button:disabled { opacity: 0.4; cursor: default; }
+  #status {
+    position: fixed;
+    left: 12px;
+    bottom: 10px;
+    font-size: 13px;
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+  }
+  #msg { font-size: 18px; min-height: 1.6em; }
+  .ok { color: var(--ok); }
+  .warn { color: var(--warn); }
+  .err { color: var(--err); }
+  .hidden { display: none; }
+  #adj { margin-top: 16px; border-top: 1px solid #333; padding-top: 12px; }
+  #adj h2 { font-size: 15px; margin: 0 0 6px; font-weight: 600; }
+  #adj table { margin: 0 auto; border-collapse: collapse; }
+  #adj td { padding: 2px 6px; font-variant-numeric: tabular-nums; }
+  #adj td.v { min-width: 3em; text-align: right; }
+  #adj button { margin: 0; padding: 4px 12px; font-size: 15px; }
+  #adj .actions button { margin: 8px 4px 0; }
+  #pcKeys { margin-top: 16px; border-top: 1px solid #333; padding-top: 12px; }
+  #pcKeys h2 { font-size: 15px; margin: 0 0 6px; font-weight: 600; }
+  #pcKeys table { margin: 0 auto; border-collapse: collapse; text-align: left; }
+  #pcKeys td { padding: 2px 6px; }
+  #pcKeys select { min-width: 150px; padding: 3px; background: #151a22; color: var(--fg); border: 1px solid #444; }
+  #profileEditor { border: 0; padding: 0; margin: 0; min-width: 0; }
+  #profileEditor .outputs { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="panel">
+  <h1>GunCon3 Calibration</h1>
+  <p id="msg">Connecting to the RP2040...</p>
+  <p class="hint" id="hint">
+    Make the window full screen (F11 or <b>Full screen</b>) before calibrating.
+  </p>
+  <div>
+    <button id="btnConnect" class="primary">Connect</button>
+    <button id="btnFull">Full screen</button>
+    <button id="btnStart" disabled>Start calibration</button>
+    <button id="btnFinish" disabled>Finish</button>
+  </div>
+  <div id="adj" class="hidden">
+    <h2>PS1 output adjustment</h2>
+    <p class="hint">
+      If shots in the game land off near a screen edge, adjust that edge while shooting.<br>
+      <b>+</b> moves shots near that edge right / down, <b>&minus;</b> moves them left / up. (Shift: &times;5)
+    </p>
+    <table>
+      <tr><td>Left edge</td><td><button data-i="0" data-d="-1">&minus;</button></td><td class="v" id="adj0">0</td><td><button data-i="0" data-d="1">+</button></td></tr>
+      <tr><td>Right edge</td><td><button data-i="1" data-d="-1">&minus;</button></td><td class="v" id="adj1">0</td><td><button data-i="1" data-d="1">+</button></td></tr>
+      <tr><td>Top edge</td><td><button data-i="2" data-d="-1">&minus;</button></td><td class="v" id="adj2">0</td><td><button data-i="2" data-d="1">+</button></td></tr>
+      <tr><td>Bottom edge</td><td><button data-i="3" data-d="-1">&minus;</button></td><td class="v" id="adj3">0</td><td><button data-i="3" data-d="1">+</button></td></tr>
+    </table>
+    <p class="hint" id="adjRange"></p>
+    <div class="actions">
+      <button id="btnAdjSave">Save adjustment</button>
+      <button id="btnAdjZero">Reset to 0</button>
+    </div>
+  </div>
+  <div id="pcKeys" class="hidden">
+    <h2>PC input profiles</h2>
+    <fieldset id="profileEditor" aria-label="PC input profiles" disabled>
+      <label>Profile to edit <select id="profileSelect"></select></label>
+      <p id="profileActive" class="hint"></p>
+      <div class="outputs">
+        <label><input type="checkbox" id="profileGamepad"> Send gamepad input</label>
+        <label><input type="checkbox" id="profileKeyboard"> Send keyboard input</label>
+      </div>
+      <div class="actions">
+        <button id="btnKeySave" disabled>Save profile</button>
+        <button id="btnProfileUse" disabled>Use this profile</button>
+        <button id="btnKeyReset">Clear key assignments</button>
+      </div>
+      <table id="keyRows"></table>
+    </fieldset>
+    <p id="profileStatus" role="status"></p>
+  </div>
+</div>
+
+<div id="status">Not connected</div>
+
+<script>
+"use strict";
+
+// ---- 設定 -------------------------------------------------------------------
+// Targets are placed MARGIN inside the screen edges (tracking is weak and aiming is hard at the very edge)
+const params = new URLSearchParams(location.search);
+const MARGIN = Math.min(0.3, Math.max(0, parseFloat(params.get("margin") ?? "0.1")));
+const TARGETS = [
+  { u: MARGIN, v: MARGIN, name: "top-left" },
+  { u: 1 - MARGIN, v: MARGIN, name: "top-right" },
+  { u: 1 - MARGIN, v: 1 - MARGIN, name: "bottom-right" },
+  { u: MARGIN, v: 1 - MARGIN, name: "bottom-left" },
+  { u: 0.5, v: 0.5, name: "center (check)" },
+];
+const SAMPLES = 8;          // 1 点で平均するパケット数
+const AUTO = params.get("auto") === "1";  // 接続したらすぐ始める (watch.py から開いたとき)
+const USB_FILTER = { usbVendorId: 0x1209, usbProductId: 0x0001 };
+
+// GunCon3 の状態ビット (ファームウェアの GC3_BTN_* / GC3_IND*)
+const BTN_TRIGGER = 0x0001;
+const BTN_A1 = 0x0002;      // 結果表示後: Finish
+const BTN_B1 = 0x0008;      // 結果表示後: やり直し
+const IND1 = 0x4000;        // 近距離 (ガン本体の LED が点灯)。照準の有無とは関係ない
+const IND2 = 0x8000;        // トラッキングを失った
+
+// ---- 状態 -------------------------------------------------------------------
+let port = null, writer = null;
+let net = false;      // RP2040 の Web 設定モードから配信されている (HTTP でやり取りする)
+let hidePsxControls = false; // PC/Saturn/Dreamcast: hide PS1-only controls
+let pcTarget = false;
+let linked = false;   // RP2040 とつながっている
+let gun = { x: 0, y: 0, btn: 0, u: -1, v: -1, valid: false, t: 0 };
+let rate = 0, count = 0, rateT = performance.now();
+let btnPrev = 0;
+let afterResult = false;   // 結果を表示中 (A1 = Finish, B1 = やり直し)
+let finished = false;
+let adj = [0, 0, 0, 0];   // PS1 に送る座標範囲の微調整 (左, 右, 上, 下)
+let adjDirty = false;
+let flashUntil = 0;
+let keyMap = Array(16).fill(0);
+let profileSlot = 0, activeProfile = 0;
+let profileDirty = false, profileBusy = false;
+
+// mode: "idle" (十字カーソルの確認), "cal" (点を取っている), "wait" (結果待ち)
+let mode = "idle";
+let step = 0, acc = null, points = [];
+let calNote = null;    // 一時的な注意書き { text, until }
+
+const $ = (id) => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d");
+
+function setMsg(text, cls = "") {
+  $("msg").textContent = text;
+  $("msg").className = cls;
+}
+
+function showPanel(show) {
+  $("panel").classList.toggle("hidden", !show);
+}
+
+function setHint() {
+  $("hint").innerHTML = afterResult
+    ? "Gun: <b>A1</b> = finish, <b>B1</b> = calibrate again, trigger = test shot"
+    : "Gun: pull the <b>trigger</b> to start calibration (keyboard: Space)";
+}
+
+function onConnected() {
+  setMsg("Connected. Point the gun at the screen to see the cross.", "ok");
+  if (!hidePsxControls) {
+    $("adj").classList.remove("hidden");
+    send("#psxadj");
+  }
+  if (pcTarget) {
+    $("pcKeys").classList.remove("hidden");
+    if (!profileSlot && !profileBusy) updateProfile("#profileget", "Profile loaded.");
+  }
+  $("btnFinish").disabled = profileBusy;
+  setHint();
+  if (AUTO) startCal();
+}
+
+async function finish() {
+  if (finished || profileBusy) return;
+  if (profileDirty && !confirm("Leave without saving the profile changes?")) return;
+  finished = true;
+  mode = "idle";
+  showPanel(true);
+  $("hint").textContent = "";
+  $("btnStart").disabled = true;
+  $("btnFinish").disabled = true;
+  document.exitFullscreen?.().catch(() => {});
+  if (net) {
+    // RP2040 が通常モードで起動し直す (このページとの接続は切れる)
+    try { await send("#finish"); } catch (e) {}
+    setMsg("Finished. The RP2040 is restarting in normal mode. You can close this tab.", "ok");
+  } else {
+    try { await send("#raw 0"); } catch (e) {}
+    setMsg("Finished. You can close this window.", "ok");
+  }
+}
+
+// ---- シリアル ---------------------------------------------------------------
+async function connect(p) {
+  try {
+    port = p ?? await navigator.serial.requestPort({ filters: [USB_FILTER] });
+    await port.open({ baudRate: 115200 });
+    await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+    writer = port.writable.getWriter();
+    readLoop();
+    linked = true;
+    await send("#raw 1");
+    $("btnStart").disabled = false;
+    $("btnConnect").disabled = true;
+    onConnected();
+  } catch (e) {
+    port = null;
+    setMsg("Could not connect: " + e.message, "err");
+  }
+}
+
+async function send(line) {
+  if (net) {
+    const r = await fetch("/api/cmd", { method: "POST", body: line + "\n" });
+    handleLine((await r.text()).trim());
+  } else if (writer) {
+    await writer.write(new TextEncoder().encode(line + "\n"));
+  }
+}
+
+// ---- HTTP (RP2040 の Web 設定モード) -----------------------------------------
+function connectNet() {
+  net = true;
+  $("btnConnect").classList.add("hidden");
+  const es = new EventSource("/api/stream");
+  es.onopen = () => {
+    if (linked) return;
+    linked = true;
+    $("btnStart").disabled = false;
+    onConnected();
+  };
+  es.onmessage = (e) => handleLine(e.data);
+  es.onerror = () => {
+    if (finished) {
+      es.close();
+      return;
+    }
+    linked = false;
+    $("btnStart").disabled = true;
+    setMsg("Connection lost. Reconnecting...", "warn");  // EventSource が自動で再接続する
+  };
+}
+
+async function readLoop() {
+  const decoder = new TextDecoder();
+  let buf = "";
+  const reader = port.readable.getReader();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        handleLine(buf.slice(0, i).trim());
+        buf = buf.slice(i + 1);
+      }
+    }
+  } catch (e) {
+    setMsg("Disconnected: " + e.message, "err");
+  } finally {
+    reader.releaseLock();
+    port = null;
+    linked = false;
+    writer = null;
+    $("btnConnect").disabled = false;
+    $("btnStart").disabled = true;
+    $("btnFinish").disabled = true;
+    mode = "idle";
+    showPanel(true);
+  }
+}
+
+function handleLine(line) {
+  if (line.startsWith("@R ")) {
+    const f = line.split(" ");
+    const btn = parseInt(f[3], 16);
+    gun = {
+      x: +f[1], y: +f[2], btn, u: +f[4], v: +f[5],
+      valid: (btn & IND2) === 0, near: (btn & IND1) !== 0, t: performance.now(),
+      psx: f.length >= 8 ? [+f[6], +f[7]] : null,
+    };
+    count++;
+    onPacket();
+  } else if (line.startsWith("@CAL ")) {
+    onCalResult(line);
+  } else if (line.startsWith("@PSXADJ ")) {
+    const f = line.split(" ").map(Number);
+    adj = f.slice(1, 5);
+    for (let i = 0; i < 4; i++) $("adj" + i).textContent = (adj[i] > 0 ? "+" : "") + adj[i];
+    $("adjRange").textContent = `PS1 output range: X ${f[5]}-${f[6]}, Y ${f[7]}-${f[8]}` + (adjDirty ? "  (not saved)" : "");
+  }
+}
+
+// ---- キャリブレーション -----------------------------------------------------
+function startCal() {
+  if (!linked) return;
+  mode = "cal";
+  step = 0;
+  acc = null;
+  points = [];
+  showPanel(false);
+}
+
+function cancelCal(text) {
+  mode = "idle";
+  showPanel(true);
+  setMsg(text ?? "Calibration cancelled", "warn");
+  afterResult = true;
+  setHint();
+}
+
+function onPacket() {
+  const down = gun.btn & ~btnPrev;  // 今押されたボタン
+  btnPrev = gun.btn;
+  const pressed = (down & BTN_TRIGGER) !== 0;
+  if (pressed) flashUntil = performance.now() + 80;
+
+  if (mode === "idle" && !finished) {
+    if (afterResult) {
+      if (down & BTN_A1) finish();
+      else if (down & BTN_B1) startCal();
+    } else if (pressed) {
+      startCal();
+    }
+    return;
+  }
+  if (mode !== "cal") return;
+
+  if (acc === null) {
+    if (!pressed) return;
+    if (!gun.valid) {
+      calNote = { text: "No aim - point the gun so that both IR markers are in view", until: performance.now() + 1500 };
+      return;
+    }
+    acc = { x: 0, y: 0, n: 0 };
+  } else if (!gun.valid) {
+    acc = null;  // 集めている途中で照準を失ったら取り直し
+    calNote = { text: "Lost aim - shoot again", until: performance.now() + 1500 };
+    return;
+  }
+  acc.x += gun.x;
+  acc.y += gun.y;
+  if (++acc.n < SAMPLES) return;
+
+  points.push({ ...TARGETS[step], x: acc.x / SAMPLES, y: acc.y / SAMPLES });
+  acc = null;
+  if (++step < TARGETS.length) return;
+
+  mode = "wait";
+  const args = points.map((p) => `${p.u.toFixed(4)} ${p.v.toFixed(4)} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
+  send("#cal " + args);
+}
+
+function onCalResult(line) {
+  const f = line.split(" ");
+  const err = parseFloat(f[2]);
+  mode = "idle";
+  afterResult = true;
+  setHint();
+  showPanel(true);
+  if (f[1] === "OK") {
+    setMsg(`Done (check point error ${(err * 100).toFixed(1)}%). The cross should now follow your aim.`, "ok");
+  } else {
+    const detail = isNaN(err) ? "" : ` (error ${(err * 100).toFixed(1)}%)`;
+    setMsg(`The check point did not match${detail}. Please try again.`, "err");
+  }
+}
+
+// ---- 描画 -------------------------------------------------------------------
+function resize() {
+  cv.width = Math.round(innerWidth * devicePixelRatio);
+  cv.height = Math.round(innerHeight * devicePixelRatio);
+}
+
+function drawTarget(t, active) {
+  const W = cv.width, H = cv.height, s = devicePixelRatio;
+  const x = t.u * W, y = t.v * H;
+  const r = 28 * s;
+  ctx.lineWidth = 3 * s;
+  ctx.strokeStyle = active ? "#ff5c5c" : "#555";
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.moveTo(x - r * 1.6, y); ctx.lineTo(x + r * 1.6, y);
+  ctx.moveTo(x, y - r * 1.6); ctx.lineTo(x, y + r * 1.6);
+  ctx.stroke();
+  if (active) {
+    ctx.fillStyle = "#ff5c5c";
+    ctx.beginPath();
+    ctx.arc(x, y, 5 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawText(text, y, color = "#e8e8e8", size = 26) {
+  const s = devicePixelRatio;
+  ctx.font = `${size * s}px system-ui, "Noto Sans CJK JP", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.fillStyle = color;
+  ctx.fillText(text, cv.width / 2, y);
+}
+
+function draw() {
+  const W = cv.width, H = cv.height, s = devicePixelRatio, now = performance.now();
+  ctx.fillStyle = now < flashUntil && mode !== "cal" ? "#222" : "#000";
+  ctx.fillRect(0, 0, W, H);
+
+  // 画面の外周 (キャリブレーションの基準は画面全体)
+  ctx.strokeStyle = "#333";
+  ctx.lineWidth = 2 * s;
+  ctx.strokeRect(s, s, W - 2 * s, H - 2 * s);
+
+  if (mode === "cal" || mode === "wait") {
+    TARGETS.forEach((t, i) => drawTarget(t, mode === "cal" && i === step));
+    const t = TARGETS[Math.min(step, TARGETS.length - 1)];
+    const y = t.v < 0.5 ? H * 0.62 : H * 0.38;
+    if (mode === "cal") {
+      drawText(`Aim at the ${t.name} target and pull the trigger (${step + 1}/${TARGETS.length})`, y);
+      drawText("Esc: cancel", y + 40 * s, "#888", 18);
+    } else {
+      drawText("Calculating...", y);
+    }
+    if (calNote && now < calNote.until) drawText(calNote.text, y + 80 * s, "#ffc23d", 22);
+  }
+
+  // 十字カーソル (キャリブレーション中は今の変換で表示するので、ずれていて当然)
+  const fresh = now - gun.t < 200;
+  if (fresh && gun.u >= -0.2 && gun.u <= 1.2 && gun.v >= -0.2 && gun.v <= 1.2) {
+    const x = gun.u * W, y = gun.v * H, r = 18 * s;
+    ctx.strokeStyle = gun.valid ? (mode === "cal" ? "rgba(61,220,132,0.35)" : "#3ddc84") : "rgba(136,136,136,0.5)";
+    ctx.lineWidth = 2 * s;
+    ctx.beginPath();
+    ctx.moveTo(x - r, y); ctx.lineTo(x + r, y);
+    ctx.moveTo(x, y - r); ctx.lineTo(x, y + r);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  if (now - rateT >= 1000) {
+    rate = (count * 1000) / (now - rateT);
+    count = 0;
+    rateT = now;
+  }
+  $("status").textContent = linked
+    ? `GunCon3 ${rate.toFixed(0)}Hz  ${gun.valid ? "aim OK" : "no aim"}  ${gun.near ? "range: near (gun LED on)" : "range: normal"}  ${gun.psx ? (gun.psx[0] === 1 && gun.psx[1] === 10 ? "PS1 out: no light" : `PS1 out ${gun.psx[0]}, ${gun.psx[1]}`) : ""}  raw ${gun.x}, ${gun.y}  screen ${(gun.u * 100).toFixed(1)}%, ${(gun.v * 100).toFixed(1)}%`
+    : "Not connected";
+  requestAnimationFrame(draw);
+}
+
+// ---- 操作 -------------------------------------------------------------------
+$("btnConnect").onclick = () => connect();
+$("btnFull").onclick = () => document.documentElement.requestFullscreen?.();
+$("btnStart").onclick = startCal;
+$("btnFinish").onclick = finish;
+document.querySelectorAll("#adj button[data-i]").forEach((b) => {
+  b.onclick = (e) => {
+    const i = +b.dataset.i;
+    adj[i] += (+b.dataset.d) * (e.shiftKey ? 5 : 1);
+    adjDirty = true;
+    send(`#psxadj ${adj.join(" ")}`);
+  };
+});
+$("btnAdjSave").onclick = () => {
+  adjDirty = false;
+  send(`#psxadj ${adj.join(" ")} 1`);
+};
+$("btnAdjZero").onclick = () => {
+  adj = [0, 0, 0, 0];
+  adjDirty = true;
+  send(`#psxadj ${adj.join(" ")}`);
+};
+
+const keySources = [
+  "A1 / Gamepad A", "A2 / Gamepad B", "B1 / Gamepad X", "B2 / Gamepad Y",
+  "Left stick click / L3", "Right stick click / R3", "C1 / Back", "C2 / Start",
+  "Left stick up", "Left stick down", "Left stick left", "Left stick right",
+  "Right stick up", "Right stick down", "Right stick left", "Right stick right",
+];
+const keyOptions = [[0, "None"]];
+for (let i = 0; i < 26; i++) keyOptions.push([0x04 + i, String.fromCharCode(65 + i)]);
+for (let i = 0; i < 9; i++) keyOptions.push([0x1e + i, String(i + 1)]);
+keyOptions.push([0x27, "0"], [0x28, "Enter"], [0x29, "Escape"], [0x2a, "Backspace"],
+  [0x2b, "Tab"], [0x2c, "Space"]);
+for (let i = 0; i < 12; i++) keyOptions.push([0x3a + i, `F${i + 1}`]);
+keyOptions.push([0x49, "Insert"], [0x4a, "Home"], [0x4b, "Page Up"], [0x4c, "Delete"],
+  [0x4d, "End"], [0x4e, "Page Down"], [0x4f, "Right arrow"], [0x50, "Left arrow"],
+  [0x51, "Down arrow"], [0x52, "Up arrow"]);
+for (let i = 0; i < 12; i++) keyOptions.push([0x68 + i, `F${i + 13}`]);
+[[0xe0, "Left Ctrl"], [0xe1, "Left Shift"], [0xe2, "Left Alt"], [0xe3, "Left GUI"],
+ [0xe4, "Right Ctrl"], [0xe5, "Right Shift"], [0xe6, "Right Alt"], [0xe7, "Right GUI"]]
+  .forEach((x) => keyOptions.push(x));
+
+for (let i = 0; i < keySources.length; i++) {
+  const tr = document.createElement("tr");
+  const label = document.createElement("td");
+  const value = document.createElement("td");
+  const select = document.createElement("select");
+  label.textContent = keySources[i];
+  select.id = "key" + i;
+  for (const [usage, name] of keyOptions) {
+    const option = document.createElement("option");
+    option.value = usage;
+    option.textContent = name;
+    select.appendChild(option);
+  }
+  select.setAttribute("aria-label", keySources[i]);
+  select.onchange = () => {
+    keyMap[i] = +select.value;
+    markProfileDirty();
+  };
+  value.appendChild(select);
+  tr.append(label, value);
+  $("keyRows").appendChild(tr);
+}
+
+function profileStatus(text, cls = "") {
+  $("profileStatus").textContent = text;
+  $("profileStatus").className = cls;
+}
+
+function syncProfileButtons() {
+  $("btnKeySave").disabled = !profileDirty;
+  $("btnProfileUse").disabled = profileDirty || profileSlot === activeProfile;
+}
+
+function markProfileDirty() {
+  profileDirty = true;
+  syncProfileButtons();
+  profileStatus("Unsaved changes.", "warn");
+}
+
+async function updateProfile(command, successMessage) {
+  if (profileBusy || finished) return;
+  profileBusy = true;
+  $("profileEditor").disabled = true;
+  $("btnFinish").disabled = true;
+  profileStatus("Working…");
+  try {
+    const r = await fetch("/api/cmd", { method: "POST", body: command + "\n" });
+    const [tag, ...fields] = (await r.text()).trim().split(/\s+/);
+    const [total, active, slot, gamepad, keyboard, ...mapping] = fields.map(Number);
+    if (!r.ok || tag !== "@PROFILE" || fields.some(v => !/^\d+$/.test(v)) ||
+        total < 1 || total > 255 || active < 1 || active > total || slot < 1 || slot > total ||
+        gamepad > 1 || keyboard > 1 || mapping.length !== keySources.length ||
+        mapping.some(usage => !keyOptions.some(([value]) => value === usage))) {
+      throw new Error("Could not complete the profile request.");
+    }
+    const select = $("profileSelect");
+    if (select.options.length !== total) {
+      select.replaceChildren();
+      for (let i = 1; i <= total; i++) select.add(new Option(`Profile ${i}`, i));
+    }
+    activeProfile = active;
+    profileSlot = slot;
+    select.value = slot;
+    $("profileActive").textContent = `Active profile for normal mode: Profile ${active}`;
+    $("profileGamepad").checked = gamepad === 1;
+    $("profileKeyboard").checked = keyboard === 1;
+    keyMap = mapping;
+    keyMap.forEach((value, i) => { $("key" + i).value = value; });
+    profileDirty = false;
+    syncProfileButtons();
+    profileStatus(successMessage, "ok");
+  } catch (e) {
+    $("profileSelect").value = profileSlot;
+    profileStatus("Profile request failed. Try again or reload this page.", "err");
+  } finally {
+    profileBusy = false;
+    $("profileEditor").disabled = !profileSlot;
+    $("btnFinish").disabled = finished;
+  }
+}
+
+$("profileSelect").onchange = () => {
+  const select = $("profileSelect");
+  if (profileDirty && !confirm("Discard unsaved changes to this profile?")) {
+    select.value = profileSlot;
+    return;
+  }
+  updateProfile(`#profileget ${select.value}`, "Profile loaded.");
+};
+$("profileGamepad").onchange = markProfileDirty;
+$("profileKeyboard").onchange = markProfileDirty;
+$("btnKeySave").onclick = () => {
+  const gamepad = Number($("profileGamepad").checked);
+  const keyboard = Number($("profileKeyboard").checked);
+  updateProfile(`#profilesave ${profileSlot} ${gamepad} ${keyboard} ${keyMap.join(" ")}`, "Profile saved.");
+};
+$("btnProfileUse").onclick = () => {
+  updateProfile(`#profileuse ${profileSlot}`, "Active profile saved.");
+};
+$("btnKeyReset").onclick = () => {
+  keyMap.fill(0);
+  keyMap.forEach((value, i) => { $("key" + i).value = value; });
+  markProfileDirty();
+};
+
+addEventListener("keydown", (e) => {
+  if ($("profileEditor").contains(e.target)) return;
+  if (e.key === "Escape" && (mode === "cal" || mode === "wait")) cancelCal();
+  else if ((e.key === " " || e.key === "Enter") && mode === "idle" && linked) startCal();
+  else if (e.key === "f" || e.key === "F") document.documentElement.requestFullscreen?.();
+});
+addEventListener("resize", resize);
+
+// RP2040 の Web 設定モードから開かれていれば HTTP、そうでなければ Web Serial でつなぐ
+async function init() {
+  if (location.protocol.startsWith("http")) {
+    try {
+      const r = await fetch("/api/cmd", { method: "POST", body: "#get\n" });
+      const cfg = await r.text();
+      if (r.ok && cfg.startsWith("@CFG")) {
+        hidePsxControls = / (PC|PS4|SATURN|DREAMCAST)$/.test(cfg.trim());
+        pcTarget = cfg.trim().endsWith(" PC");
+        connectNet();
+        return;
+      }
+    } catch (e) {}
+  }
+  if (!("serial" in navigator)) {
+    setMsg("This browser does not support Web Serial (use Chromium, Chrome or Edge)", "err");
+    $("btnConnect").disabled = true;
+    return;
+  }
+  // 以前に許可したポートがあれば自動で接続する
+  const ports = await navigator.serial.getPorts();
+  const p = ports.find((q) => {
+    const i = q.getInfo();
+    return i.usbVendorId === USB_FILTER.usbVendorId && i.usbProductId === USB_FILTER.usbProductId;
+  });
+  if (p) connect(p);
+  else setMsg('Press Connect and choose "Gun-Con Integrator"');
+}
+
+init();
+resize();
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

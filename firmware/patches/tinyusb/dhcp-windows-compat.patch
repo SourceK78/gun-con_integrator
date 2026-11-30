@@ -1,0 +1,47 @@
+diff --git a/lib/networking/dhserver.c b/lib/networking/dhserver.c
+index 2f14f7a..7eae0db 100644
+--- a/lib/networking/dhserver.c
++++ b/lib/networking/dhserver.c
+@@ -148,8 +148,18 @@ static __inline void free_entry(dhcp_entry_t *entry)
+ uint8_t *find_dhcp_option(uint8_t *attrs, int size, uint8_t attr)
+ {
+ 	int i = 0;
+-	while ((i + 1) < size)
++	while (i < size)
+ 	{
++		/* PAD and END are one-byte options and do not have a length byte. */
++		if (attrs[i] == DHCP_PAD)
++		{
++			i++;
++			continue;
++		}
++		if (attrs[i] == DHCP_END)
++			return NULL;
++		if ((i + 1) >= size)
++			return NULL;
+ 		int next = i + attrs[i + 1] + 2;
+ 		if (next > size) return NULL;
+ 		if (attrs[i] == attr)
+@@ -257,8 +267,11 @@ static void udp_recv_proc(void *arg, struct udp_pcb *upcb, struct pbuf *p, const
+ 
+ 			dhcp_data.dp_op = 2; /* reply */
+ 			dhcp_data.dp_secs = 0;
+-			dhcp_data.dp_flags = 0;
++			/* Preserve the client's broadcast flag. Windows uses it while the
++			 * interface has no address and can discard an incorrectly addressed
++			 * offer otherwise. */
+ 			set_ip(dhcp_data.dp_yiaddr, entry->addr);
++			set_ip(dhcp_data.dp_siaddr, *netif_ip4_addr(netif));
+ 			memcpy(dhcp_data.dp_magic, magic_cookie, 4);
+ 
+ 			memset(dhcp_data.dp_options, 0, sizeof(dhcp_data.dp_options));
+@@ -299,7 +312,8 @@ static void udp_recv_proc(void *arg, struct udp_pcb *upcb, struct pbuf *p, const
+ 			memcpy(dhcp_data.dp_yiaddr, ptr, 4);
+ 			dhcp_data.dp_op = 2; /* reply */
+ 			dhcp_data.dp_secs = 0;
+-			dhcp_data.dp_flags = 0;
++			/* Keep dp_flags from the request for the same reason as the offer. */
++			set_ip(dhcp_data.dp_siaddr, *netif_ip4_addr(netif));
+ 			memcpy(dhcp_data.dp_magic, magic_cookie, 4);
+ 
+ 			/* 5. fill options */
