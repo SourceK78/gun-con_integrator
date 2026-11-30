@@ -477,8 +477,7 @@ static void gun_task(void) {
 
     if (usb_mode == USB_MODE_GUNCON2) {
         guncon2_input_t g = {
-            .pressed = button_map_guncon2(&in),
-            .recal = button_map_guncon2_recal(&in),
+            .pressed = snap.connected && !mute_buttons ? button_map_guncon2(&in) : 0,
             .on_screen = on_screen,
             .u = u,
             .v = v,

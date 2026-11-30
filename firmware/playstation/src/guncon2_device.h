@@ -9,7 +9,6 @@
 
 typedef struct {
     uint16_t pressed;  // GUNCON2_BTN_*
-    bool recal;        // 照準合わせ撃ち
     bool on_screen;
     float u, v;
     guncon2_range_t range;

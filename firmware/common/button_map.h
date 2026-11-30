@@ -6,11 +6,10 @@
 //   A2, B2             B            B
 //   A/B スティック 左  A            -
 //   A/B スティック 右  B            -
-//   B スティック押込   -            C
+//   A/B スティック押込 -            C
 //   C1                 -            Start
 //   C2                 -            Select
-//   B スティック       -            十字キー
-//   A スティック押込   -            照準合わせ撃ち (Time Crisis 系)
+//   A/B スティック     -            十字キー
 //   C1 + C2 長押し     キャリブレーション (C1 + C2 同時押しの間は Start/Select を送らない)
 #pragma once
 
@@ -22,6 +21,13 @@
 #define STICK_DEADZONE 40         // 十字キーにするときの中心 128 からのずれ
 #define STICK_BUTTON_THRESHOLD 64 // ボタンにするときの中心 128 からのずれ (軽く触れただけで押さないよう大きめ)
 
+// Combine both sticks on one axis. Opposing directions cancel.
+static inline int button_map_dpad_axis(uint8_t a, uint8_t b) {
+    bool negative = a < 128 - STICK_DEADZONE || b < 128 - STICK_DEADZONE;
+    bool positive = a > 128 + STICK_DEADZONE || b > 128 + STICK_DEADZONE;
+    return (int)positive - (int)negative;
+}
+
 typedef struct {
     bool trigger, a, b;
 } psx_buttons_t;
@@ -30,6 +36,3 @@ psx_buttons_t button_map_psx(const guncon3_state_t *s);
 
 // GUNCON2_BTN_* の押されているもの
 uint16_t button_map_guncon2(const guncon3_state_t *s);
-
-// GunCon2 の照準合わせ撃ちボタン
-bool button_map_guncon2_recal(const guncon3_state_t *s);

@@ -27,7 +27,7 @@ uint16_t button_map_guncon2(const guncon3_state_t *s) {
         r |= GUNCON2_BTN_A;
     if (b & (GC3_BTN_A2 | GC3_BTN_B2))
         r |= GUNCON2_BTN_B;
-    if (b & GC3_BTN_B_CLICK)
+    if (b & (GC3_BTN_A_CLICK | GC3_BTN_B_CLICK))
         r |= GUNCON2_BTN_C;
     // C1 + C2 はキャリブレーションの操作なのでゲームには渡さない
     if ((b & (GC3_BTN_C1 | GC3_BTN_C2)) != (GC3_BTN_C1 | GC3_BTN_C2)) {
@@ -36,17 +36,15 @@ uint16_t button_map_guncon2(const guncon3_state_t *s) {
         if (b & GC3_BTN_C2)
             r |= GUNCON2_BTN_SELECT;
     }
-    if (s->stick_b_x < 128 - STICK_DEADZONE)
+    int x = button_map_dpad_axis(s->stick_a_x, s->stick_b_x);
+    int y = button_map_dpad_axis(s->stick_a_y, s->stick_b_y);
+    if (x < 0)
         r |= GUNCON2_BTN_LEFT;
-    if (s->stick_b_x > 128 + STICK_DEADZONE)
+    else if (x > 0)
         r |= GUNCON2_BTN_RIGHT;
-    if (s->stick_b_y < 128 - STICK_DEADZONE)
+    if (y < 0)
         r |= GUNCON2_BTN_UP;
-    if (s->stick_b_y > 128 + STICK_DEADZONE)
+    else if (y > 0)
         r |= GUNCON2_BTN_DOWN;
     return r;
-}
-
-bool button_map_guncon2_recal(const guncon3_state_t *s) {
-    return s->buttons & GC3_BTN_A_CLICK;
 }

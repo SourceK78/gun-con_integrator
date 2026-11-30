@@ -1,6 +1,7 @@
 #include <stdio.h>
 
 #include "aim_map.h"
+#include "button_map.h"
 #include "calib.h"
 #include "console_led.h"
 #include "console_webconfig.h"
@@ -26,7 +27,6 @@
 
 #define STALE_US 100000u
 #define AIM_DROPOUT_HOLD_US 50000u
-#define STICK_DEADZONE 40
 #define OUTPUT_UPDATE_US 1000u
 #define CONFIG_WAIT_MS 3000u
 #define CONFIG_SAMPLE_MS 500u
@@ -260,10 +260,12 @@ static void update_outputs(void) {
         c.a = b & (GC3_BTN_A1 | GC3_BTN_B1);
         c.b = b & (GC3_BTN_A2 | GC3_BTN_B2);
         c.start = b & (GC3_BTN_C1 | GC3_BTN_C2);
-        c.left = snap.state.stick_b_x < 128 - STICK_DEADZONE;
-        c.right = snap.state.stick_b_x > 128 + STICK_DEADZONE;
-        c.up = snap.state.stick_b_y < 128 - STICK_DEADZONE;
-        c.down = snap.state.stick_b_y > 128 + STICK_DEADZONE;
+        int x = button_map_dpad_axis(snap.state.stick_a_x, snap.state.stick_b_x);
+        int y = button_map_dpad_axis(snap.state.stick_a_y, snap.state.stick_b_y);
+        c.left = x < 0;
+        c.right = x > 0;
+        c.up = y < 0;
+        c.down = y > 0;
     }
     dc_maple_set_controller(&c);
     bool narrow_calibration = false;
